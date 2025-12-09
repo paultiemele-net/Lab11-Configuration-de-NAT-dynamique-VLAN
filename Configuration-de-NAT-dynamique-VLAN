@@ -1,0 +1,135 @@
+! ===========================================================
+! GOAL:
+! Configure Dynamic NAT for two VLANs (10 & 20) so PC1–PC4
+! can reach Router2 through a NAT pool in 30.30.30.0/24.
+! NAT hides internal private IPs behind external pool addresses.
+!
+! VLAN 10 -> 10.10.10.0/24 (PC1 & PC2)
+! VLAN 20 -> 20.20.20.0/24 (PC3 & PC4)
+! NAT Pool -> 30.30.30.4 to 30.30.30.7
+! ===========================================================
+
+
+! ============================
+! SWITCH CONFIGURATION
+! ============================
+
+! ---- VLAN Creation ----
+vlan 10
+ name IT
+exit
+
+vlan 20
+ name HR
+exit
+
+! ---- Access Ports for Each VLAN ----
+interface e0/1
+ switchport mode access
+ switchport access vlan 10
+exit
+
+interface e0/2
+ switchport mode access
+ switchport access vlan 10
+exit
+
+interface e0/3
+ switchport mode access
+ switchport access vlan 20
+exit
+
+interface e1/0
+ switchport mode access
+ switchport access vlan 20
+exit
+
+! ---- Trunk to Router1 ----
+interface e0/0
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+exit
+
+
+! ============================
+! ROUTER 1 – INTER-VLAN + DHCP + NAT
+! ============================
+
+! ---- Physical Interface (Trunk) ----
+interface e0/0
+ no shutdown
+exit
+
+! ---- Sub-interface for VLAN 10 ----
+interface e0/0.10
+ encapsulation dot1q 10
+ ip address 10.10.10.1 255.255.255.0
+ ip nat inside
+ no shutdown
+exit
+
+! Exclude router IP from DHCP pool
+ip dhcp excluded-address 10.10.10.1
+
+! DHCP Scope for VLAN 10
+ip dhcp pool dhcp_pool1
+ network 10.10.10.0 255.255.255.0
+ default-router 10.10.10.1
+exit
+
+! ---- Sub-interface for VLAN 20 ----
+interface e0/0.20
+ encapsulation dot1q 20
+ ip address 20.20.20.1 255.255.255.0
+ ip nat inside
+ no shutdown
+exit
+
+! Exclude router IP from DHCP pool
+ip dhcp excluded-address 20.20.20.1
+
+! DHCP Scope for VLAN 20
+ip dhcp pool dhcp_pool2
+ network 20.20.20.0 255.255.255.0
+ default-router 20.20.20.1
+exit
+
+
+! ---- NAT Outside Interface ----
+interface e0/1
+ ip address 30.30.30.1 255.255.255.0
+ ip nat outside
+ no shutdown
+exit
+
+
+! ---- NAT ACL matching internal networks ----
+ip access-list standard NAT_LIST
+ permit 10.10.10.0 0.0.0.255
+ permit 20.20.20.0 0.0.0.255
+exit
+
+! ---- NAT Pool for Dynamic Translation ----
+ip nat pool EXT 30.30.30.4 30.30.30.7 netmask 255.255.255.0
+
+! ---- Bind internal networks to NAT pool ----
+ip nat inside source list NAT_LIST pool EXT
+
+
+! ============================
+! ROUTER 2 – WAN Side
+! ============================
+interface e0/0
+ ip address 30.30.30.2 255.255.255.0
+ no shutdown
+exit
+
+
+! ============================
+! PC CONFIGURATION
+! ============================
+! All PCs receive IP via DHCP:
+! VLAN 10 → PC1 & PC2
+! VLAN 20 → PC3 & PC4
+! Test connectivity:
+ping 30.30.30.2
